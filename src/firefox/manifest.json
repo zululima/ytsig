@@ -1,20 +1,29 @@
 {
   "manifest_version": 2,
   "name": "Copy video",
-  "version": "1.0",
-  "description": "Puts the YouTube video you are watching on the clipboard as a file, to paste into a chat. Needs a helper program on this computer.",
+  "version": "1.1",
+  "description": "Puts the YouTube or Instagram video you are watching on the clipboard as a file, to paste into a chat. Needs a helper program on this computer.",
   "icons": {
     "48": "icons/ready.svg",
     "128": "icons/ready.svg"
   },
-  "permissions": ["nativeMessaging", "https://www.youtube.com/*"],
+  "permissions": ["nativeMessaging", "https://www.youtube.com/*", "https://www.instagram.com/*"],
   "background": {
     "scripts": ["background.js"]
   },
   "page_action": {
     "default_icon": "icons/ready.svg",
     "default_title": "Copy this video",
-    "show_matches": ["https://www.youtube.com/watch?*", "https://www.youtube.com/shorts/*"]
+    "show_matches": [
+      "https://www.youtube.com/watch?*",
+      "https://www.youtube.com/shorts/*",
+      "https://www.instagram.com/p/*",
+      "https://www.instagram.com/reel/*",
+      "https://www.instagram.com/reels/*",
+      "https://www.instagram.com/*/p/*",
+      "https://www.instagram.com/*/reel/*"
+    ],
+    "hide_matches": ["https://www.instagram.com/reels/audio/*"]
   },
   "browser_specific_settings": {
     "gecko": {

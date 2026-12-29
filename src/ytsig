@@ -16,6 +16,8 @@ probe() {  # probe FILE v|a FIELD
 fetch() {  # fetch URL [YT-DLP OPTION...], with yt-dlp's stderr copied to $tmp/err
   local url=$1; shift
   rm -f "$tmp/files" "$tmp/formats"
+  # Instagram's address for one slide of a post, whose other videos stay out.
+  [[ $url =~ img_index=([0-9]+) ]] && set -- "$@" --playlist-items "${BASH_REMATCH[1]}"
   { yt-dlp -S vcodec:h264,res,acodec:aac --merge-output-format mp4 \
       -o ~/Downloads/'%(title)s [%(id)s].%(ext)s' \
       --print-to-file after_move:'%(filepath)s' "$tmp/files" \

@@ -1,8 +1,9 @@
 // Clicks the add-on's button in a Firefox of its own, with a temporary home folder, and checks what
-// lands on the clipboard. Run it on a hidden screen, so neither the window nor the clipboard is the
-// user's: bash hidden.sh <work folder> node button.mjs <work folder> <part>
-// with a part of watch or shorts, which can run side by side in work folders of their own. Pictures
-// of each step and results.txt go to the work folder.
+// lands on the clipboard. On Linux run it on a hidden screen, so neither the window nor the clipboard
+// is the user's: bash hidden.sh <work folder> node button.mjs <work folder> <part>
+// On macOS run node button.mjs <work folder> <part> alone: Firefox is headless there, and the helper
+// gets a clipboard of the test's own. The parts are watch, shorts and instagram, which can run side by
+// side in work folders of their own. Pictures of each step and results.txt go to the work folder.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
@@ -12,7 +13,10 @@ import { fileURLToPath } from "node:url";
 const [work, part] = process.argv.slice(2);
 const src = dirname(dirname(fileURLToPath(import.meta.url)));
 const home = join(work, "home");
-const PORT = part === "shorts" ? 2978 : 2977;
+const mac = process.platform === "darwin";
+const paste = mac ? "Cmd" : "Ctrl";
+const board = `$.NSPasteboard.pasteboardWithName("ytsig-test-${process.pid}")`;
+const PORT = { watch: 2977, shorts: 2978, instagram: 2979 }[part];
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const say = (line) => { console.log(line); appendFileSync(join(work, "results.txt"), `${line}\n`); };
 
@@ -23,13 +27,16 @@ const check = (what, got, want) => {
   say(`${ok ? "ok  " : "FAIL"} ${what}: ${got}${ok ? "" : `, want ${want}`}`);
 };
 
-for (const dir of [".local/bin", ".mozilla/native-messaging-hosts", "Downloads", "profile"])
+const hosts = mac ? "Library/Application Support/Mozilla/NativeMessagingHosts" : ".mozilla/native-messaging-hosts";
+for (const dir of [".local/bin", hosts, "Downloads", "profile", "shims"])
   mkdirSync(join(home, dir), { recursive: true });
 symlinkSync(join(src, "ytsig"), join(home, ".local/bin/ytsig"));
-writeFileSync(join(home, ".mozilla/native-messaging-hosts/ytsig_copy.json"), JSON.stringify({
+writeFileSync(join(home, hosts, "ytsig_copy.json"), JSON.stringify({
   name: "ytsig_copy", description: "test", path: join(src, "ytsig-copy"), type: "stdio",
   allowed_extensions: ["@ytsig-copy-video"],
 }));
+writeFileSync(join(home, "shims/osascript"),
+  `#!/bin/sh\nsed 's/[$].NSPasteboard.generalPasteboard/${board}/' | /usr/bin/osascript "$@"\n`, { mode: 0o755 });
 const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy;
 const prefs = {
   "browser.shell.checkDefaultBrowser": false,
@@ -45,8 +52,13 @@ const prefs = {
 writeFileSync(join(home, "profile/user.js"),
   Object.entries(prefs).map(([key, value]) => `user_pref("${key}", ${JSON.stringify(value)});`).join("\n"));
 
-const firefox = spawn("firefox", ["--no-remote", "--profile", join(home, "profile"), "--marionette"], {
-  env: { ...process.env, HOME: home, MOZ_ENABLE_WAYLAND: "1", MOZ_CRASHREPORTER_DISABLE: "1", MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
+// The PATH is the one a Firefox opened from the Dock has.
+const system = mac
+  ? { CFFIXED_USER_HOME: home, MOZ_HEADLESS: "1", PATH: `${home}/shims:/usr/bin:/bin:/usr/sbin:/sbin` }
+  : { MOZ_ENABLE_WAYLAND: "1" };
+const firefox = spawn(mac ? "/Applications/Firefox.app/Contents/MacOS/firefox" : "firefox",
+  ["--no-remote", "--profile", join(home, "profile"), "--marionette"], {
+  env: { ...process.env, HOME: home, ...system, MOZ_CRASHREPORTER_DISABLE: "1", MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
   stdio: "ignore",
 });
 process.on("exit", () => firefox.kill("SIGKILL"));
@@ -104,8 +116,11 @@ const settled = async (seconds) => {
   }
   return "no answer";
 };
+const [reader, ...readerArgs] = mac
+  ? ["/usr/bin/osascript", "-l", "JavaScript", "-e", `ObjC.import("AppKit"); ${board}.stringForType("public.file-url").js`]
+  : ["wl-paste", "--no-newline", "--type", "text/uri-list"];
 const clipboard = () => {
-  try { return execFileSync("wl-paste", ["--no-newline", "--type", "text/uri-list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
+  try { return execFileSync(reader, readerArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
   catch { return "nothing"; }
 };
 
@@ -127,7 +142,7 @@ async function watch() {
   await sleep(1000);
   check("title while it downloads", (await button()).title, "Downloading the video");
   await picture("2-copying");
-  check("title after", await settled(90), /^Copied, paste it with Ctrl\+V: Dead Space 1 /);
+  check("title after", await settled(90), new RegExp(`^Copied, paste it with ${paste}\\+V: Dead Space 1 `));
   say(`     click to clipboard: ${((Date.now() - before) / 1000).toFixed(1)} s`);
   await picture("3-copied");
   const uri = clipboard();
@@ -188,7 +203,44 @@ async function shorts() {
   check("the other tab keeps its result", (await button()).title, /^Copied.*hbVNV68LKy4/);
 }
 
-await { watch, shorts }[part]();
+async function instagram() {
+  await go("https://www.instagram.com/reels/audio/1/");
+  await sleep(2000);
+  check("a sound's page, button shown", (await button()).shown, false);
+
+  await go("https://www.instagram.com/reel/Chunk8-jurw/");
+  await sleep(3000);
+  check("reel, button shown", (await button()).shown, true);
+  await click();
+  await sleep(300);
+  check("reel, title after", await settled(60), new RegExp(`^Copied, paste it with ${paste}\\+V: .*Chunk8-jurw`));
+  check("reel, clipboard", clipboard(), /^file:\/\/\/.*Chunk8-jurw.*\.mp4$/);
+  await picture("6-reel");
+
+  // A post with three videos, each with an id of its own.
+  await run("content", `history.pushState({}, "", "/p/BQ0eAlwhDrw/?img_index=2");`);
+  await sleep(1500);
+  check("second video of a post, title", (await button()).title, "Copy this video");
+  await click();
+  await sleep(300);
+  check("second video of a post, title after", await settled(60), /^Copied.*BQ0dTpOhuHT/);
+  check("second video of a post, clipboard", clipboard(), /BQ0dTpOhuHT.*\.mp4$/);
+  await run("content", `history.pushState({}, "", "/instagram/p/BQ0eAlwhDrw/?img_index=3");`);
+  await sleep(1500);
+  check("third video, address with a user name, title", (await button()).title, "Copy this video");
+  await click();
+  await sleep(300);
+  check("third video, title after", await settled(60), /^Copied.*BQ0dT7RBFeF/);
+
+  await run("content", `history.pushState({}, "", "/p/AAAAAAAAAAA/");`);
+  await sleep(1500);
+  await click();
+  await sleep(300);
+  check("a post that does not exist", await settled(60), "Not copied: Instagram did not give this post without a sign-in");
+  check("clipboard after the failure", clipboard(), /BQ0dT7RBFeF.*\.mp4$/);
+}
+
+await { watch, shorts, instagram }[part]();
 say(failed ? `${failed} failed` : "all passed");
 await call("Marionette:Quit", { flags: ["eForceQuit"] }).catch(() => {});
 process.exit(failed ? 1 : 0);

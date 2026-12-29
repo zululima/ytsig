@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 
 # Native messaging host of the Firefox add-on in firefox/. Firefox starts it once per click with a
-# 32-bit length in native byte order, then {"id": "<YouTube video id>"}. It downloads that video with
-# ytsig and puts the file on the clipboard, for Ctrl+V in a chat. The reply is {"file": "<path>"} or
-# {"error": "<what went wrong>"}.
+# 32-bit length in native byte order, then {"site": "youtube" or "instagram", "id": "<id in the
+# address>", "slide": "<number>"}, the slide being which video of an Instagram post is in view. It
+# downloads that video with ytsig and puts the file on the clipboard, to paste in a chat. The reply
+# is {"file": "<path>"} or {"error": "<what went wrong>"}.
 
 set -uo pipefail
+# A Firefox opened from the macOS Dock does not have Homebrew's programs on its PATH.
+PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
 errors=$(mktemp)
 trap 'rm -f "$errors"' EXIT
 
@@ -17,21 +20,50 @@ reply() {  # reply KEY VALUE
   exit
 }
 
+copy() {  # copy FILE, as a file rather than its name
+  if [[ $(uname) == Darwin ]]; then
+    osascript -l JavaScript - "$1" >/dev/null 2>&1 <<'EOF'
+ObjC.import("AppKit");
+function run([file]) {
+  const board = $.NSPasteboard.generalPasteboard;
+  board.clearContents;
+  if (!board.writeObjects($([$.NSURL.fileURLWithPath(file)]))) throw new Error("not copied");
+}
+EOF
+  else
+    # wl-copy stays running to serve the paste, so it leaves this host's session.
+    setsid wl-copy --type text/uri-list \
+      "file://$(jq -rn --arg path "$1" '$path | split("/") | map(@uri) | join("/")')" \
+      </dev/null &>/dev/null
+  fi
+}
+
 length=$(dd bs=1 count=4 2>/dev/null | od -An -tu4 | tr -d ' ')
-id=$(dd bs=1 count="$length" 2>/dev/null | jq -r .id)
-[[ $id =~ ^[A-Za-z0-9_-]{11}$ ]] || reply error "No video on this page"
+# Version 1.0 of the add-on sends the id alone.
+read -r site id slide < <(dd bs=1 count="$length" 2>/dev/null |
+  jq -r '"\(.site // "youtube") \(.id) \(.slide // 1)"')
+case "$site $id $slide" in
+  *[!A-Za-z0-9_\ -]*) reply error "No video on this page" ;;
+esac
+if [[ $site == youtube && ${#id} == 11 ]]; then
+  link="https://www.youtube.com/watch?v=$id"
+elif [[ $site == instagram && ${#id} -ge 5 && $slide =~ ^[0-9]+$ ]]; then
+  link="https://www.instagram.com/p/$id/?img_index=$slide"
+else
+  reply error "No video on this page"
+fi
 
 # A video copied before is still there. A live stream would download for as long as it runs.
 file=$(compgen -G ~/Downloads/"*\[$id\].mp4" | head -n 1)
-[[ -f $file ]] || file=$(timeout 15m ~/.local/bin/ytsig "https://www.youtube.com/watch?v=$id" \
-  2>"$errors" | grep '^/' | tail -n 1)
+[[ -f $file ]] || file=$(timeout 15m ~/.local/bin/ytsig "$link" 2>"$errors" | grep '^/' | tail -n 1)
 if [[ ! -f $file ]]; then
   why=$(grep '^ERROR' "$errors" | tail -n 1)
+  case "$site $why" in
+    instagram*logged-in*) why="Instagram did not give this post without a sign-in" ;;
+    instagram*"No video formats"* | instagram*"no video in this post"*) why="That is a picture, not a video" ;;
+  esac
   reply error "${why:-The download did not finish}"
 fi
 
-uri=file://$(jq -rn --arg path "$file" '$path | split("/") | map(@uri) | join("/")')
-# wl-copy stays running to serve the paste, so it leaves this host's session.
-setsid wl-copy --type text/uri-list "$uri" </dev/null &>/dev/null ||
-  reply error "Downloaded, but the clipboard did not take it"
+copy "$file" || reply error "Downloaded, but the clipboard did not take it"
 reply file "$file"
