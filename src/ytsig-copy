@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+
+# Native messaging host of the Firefox add-on in firefox/. Firefox starts it once per click with a
+# 32-bit length in native byte order, then {"id": "<YouTube video id>"}. It downloads that video with
+# ytsig and puts the file on the clipboard, for Ctrl+V in a chat. The reply is {"file": "<path>"} or
+# {"error": "<what went wrong>"}.
+
+set -uo pipefail
+errors=$(mktemp)
+trap 'rm -f "$errors"' EXIT
+
+reply() {  # reply KEY VALUE
+  local json n
+  json=$(jq -cn --arg key "$1" --arg value "$2" '{($key): $value}')
+  n=$(printf '%s' "$json" | wc -c)
+  printf "$(printf '\\%03o' $((n & 255)) $((n >> 8 & 255)) $((n >> 16 & 255)) $((n >> 24)))%s" "$json"
+  exit
+}
+
+length=$(dd bs=1 count=4 2>/dev/null | od -An -tu4 | tr -d ' ')
+id=$(dd bs=1 count="$length" 2>/dev/null | jq -r .id)
+[[ $id =~ ^[A-Za-z0-9_-]{11}$ ]] || reply error "No video on this page"
+
+# A video copied before is still there. A live stream would download for as long as it runs.
+file=$(compgen -G ~/Downloads/"*\[$id\].mp4" | head -n 1)
+[[ -f $file ]] || file=$(timeout 15m ~/.local/bin/ytsig "https://www.youtube.com/watch?v=$id" \
+  2>"$errors" | grep '^/' | tail -n 1)
+if [[ ! -f $file ]]; then
+  why=$(grep '^ERROR' "$errors" | tail -n 1)
+  reply error "${why:-The download did not finish}"
+fi
+
+uri=file://$(jq -rn --arg path "$file" '$path | split("/") | map(@uri) | join("/")')
+# wl-copy stays running to serve the paste, so it leaves this host's session.
+setsid wl-copy --type text/uri-list "$uri" </dev/null &>/dev/null ||
+  reply error "Downloaded, but the clipboard did not take it"
+reply file "$file"

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# ytsig URL...: download each video as the best H.264 video with AAC audio in an mp4,
+# the format Signal plays, into ~/Downloads.
+set -uo pipefail
+
+(( $# )) || { echo "usage: ytsig URL..." >&2; exit 2; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+status=0
+
+probe() {  # probe FILE v|a FIELD
+  ffprobe -v error -select_streams "$2:0" -show_entries "stream=$3" -of csv=p=0 "$1"
+}
+
+fetch() {  # fetch URL [YT-DLP OPTION...], with yt-dlp's stderr copied to $tmp/err
+  local url=$1; shift
+  rm -f "$tmp/files" "$tmp/formats"
+  { yt-dlp -S vcodec:h264,res,acodec:aac --merge-output-format mp4 \
+      -o ~/Downloads/'%(title)s [%(id)s].%(ext)s' \
+      --print-to-file after_move:'%(filepath)s' "$tmp/files" \
+      --print-to-file after_move:'%(formats.:.{width,height,vcodec})j' "$tmp/formats" \
+      "$@" "$url" 2>&1 1>&3 | tee "$tmp/err" >&2; } 3>&1
+}
+
+for url in "$@"; do
+  if ! fetch "$url"; then
+    # yt-dlp warns that an account it signs in with can be banned, so only these use it.
+    grep -q 'confirm your age' "$tmp/err" || { status=1; continue; }
+    echo "ytsig: age-restricted, retrying with Firefox's YouTube sign-in" >&2
+    fetch "$url" --cookies-from-browser firefox || { status=1; continue; }
+  fi
+  [[ -s $tmp/files ]] || continue
+
+  while IFS= read -r file <&3 && IFS= read -r formats <&4; do
+    vcodec=$(probe "$file" v codec_name)
+    acodec=$(probe "$file" a codec_name)
+    if [[ $vcodec != h264 || ( -n $acodec && $acodec != aac ) ]]; then
+      echo "ytsig: no H.264 + AAC version, re-encoding $vcodec + ${acodec:-no audio}" >&2
+      v=(-c:v copy) a=(-c:a copy)
+      [[ $vcodec == h264 ]] || v=(-c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p)
+      [[ -z $acodec || $acodec == aac ]] || a=(-c:a aac -b:a 192k)
+      if ffmpeg -nostdin -v error -stats -i "$file" "${v[@]}" "${a[@]}" \
+        -movflags +faststart "$tmp/out.mp4"; then
+        mv "$tmp/out.mp4" "$file"
+      else
+        status=1; continue
+      fi
+    fi
+
+    w=$(probe "$file" v width) h=$(probe "$file" v height)
+    fps=$(probe "$file" v r_frame_rate | awk -F/ '{ printf "%.4g", $1 / ($2 ? $2 : 1) }')
+    vbr=$(probe "$file" v bit_rate) abr=$(probe "$file" a bit_rate)
+    echo
+    echo "$file"
+    echo "  ${w}x$h h264 $(( ${vbr:-0} / 1000 )) kb/s, $fps fps," \
+      "aac $(( ${abr:-0} / 1000 )) kb/s, $(du -h "$file" | cut -f1)"
+    best=$(jq -r '[.[] | select(.width and (.vcodec // "none") != "none")]
+      | max_by(.width * .height) // empty | "\(.width) \(.height) \(.vcodec)"' <<<"$formats")
+    read -r bw bh bcodec <<<"$best"
+    if (( ${bw:-0} * ${bh:-0} > w * h )); then
+      echo "  higher resolution only in $bcodec: ${bw}x$bh"
+    fi
+  done 3<"$tmp/files" 4<"$tmp/formats"
+done
+exit $status
