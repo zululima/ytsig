@@ -15,6 +15,11 @@ On Arch Linux the packages are `yt-dlp`, `deno`, `ffmpeg`, `jq` and
 `wl-clipboard`. Tested on KDE Plasma 6.8 on CachyOS, with Firefox 162, yt-dlp
 2026.12.12 and a paste into Signal Desktop 8.39.
 
+On macOS only the command works. Homebrew has `yt-dlp`, which brings Deno, and
+`ffmpeg`, and jq comes with the system. Tested on macOS 27.3 with yt-dlp
+2026.12.12 and an Instagram post. In zsh, the shell macOS starts, put the link
+in quotes, since zsh reads a `?` in it as a pattern.
+
 ## What goes where
 
 | File | From | What it is |
