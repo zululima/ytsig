@@ -12,8 +12,8 @@ all of the parts below.
 - For the button: Firefox 140 or later, and wl-clipboard in a Wayland session.
 
 On Arch Linux the packages are `yt-dlp`, `deno`, `ffmpeg`, `jq` and
-`wl-clipboard`. Tested on KDE Plasma 6.8 on CachyOS, with Firefox 162 and yt-dlp
-2026.12.12.
+`wl-clipboard`. Tested on KDE Plasma 6.8 on CachyOS, with Firefox 162, yt-dlp
+2026.12.12 and a paste into Signal Desktop 8.39.
 
 ## What goes where
 
