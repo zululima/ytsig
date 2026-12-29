@@ -47,7 +47,8 @@ in `~/.config/mozilla` looks for them in `~/.mozilla` once that folder exists.
 The button sends the video's id to the helper on the same computer and nothing
 anywhere else. yt-dlp then downloads the video from YouTube without signing in.
 Only when YouTube asks to confirm your age does ytsig try once more with the
-YouTube sign-in from Firefox.
+YouTube sign-in from Firefox. yt-dlp warns that an account it signs in with can
+be banned.
 
 ## Checking it
 
