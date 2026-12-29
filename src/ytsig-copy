@@ -9,6 +9,9 @@
 set -uo pipefail
 # A Firefox opened from the macOS Dock does not have Homebrew's programs on its PATH.
 PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
+# macOS lets a helper that Firefox starts read no file in Downloads, and does not ask the user.
+export YTSIG_DIR=~/Downloads
+[[ $(uname) == Darwin ]] && YTSIG_DIR=~/Movies
 errors=$(mktemp)
 trap 'rm -f "$errors"' EXIT
 
@@ -22,13 +25,18 @@ reply() {  # reply KEY VALUE
 
 copy() {  # copy FILE, as a file rather than its name
   if [[ $(uname) == Darwin ]]; then
-    osascript -l JavaScript - "$1" >/dev/null 2>&1 <<'EOF'
+    osascript -l JavaScript - "$1" >/dev/null 2>&1 <<'EOF' || return
 ObjC.import("AppKit");
 function run([file]) {
   const board = $.NSPasteboard.generalPasteboard;
   board.clearContents;
   if (!board.writeObjects($([$.NSURL.fileURLWithPath(file)]))) throw new Error("not copied");
 }
+EOF
+    # macOS can still drop the file as osascript ends, so look at what stayed.
+    osascript -l JavaScript - 2>/dev/null <<'EOF' | grep -q '^file:'
+ObjC.import("AppKit");
+$.NSPasteboard.generalPasteboard.stringForType("public.file-url").js;
 EOF
   else
     # wl-copy stays running to serve the paste, so it leaves this host's session.
@@ -54,7 +62,7 @@ else
 fi
 
 # A video copied before is still there. A live stream would download for as long as it runs.
-file=$(compgen -G ~/Downloads/"*\[$id\].mp4" | head -n 1)
+file=$(compgen -G "$YTSIG_DIR/*\[$id\].mp4" | head -n 1)
 [[ -f $file ]] || file=$(timeout 15m ~/.local/bin/ytsig "$link" 2>"$errors" | grep '^/' | tail -n 1)
 if [[ ! -f $file ]]; then
   why=$(grep '^ERROR' "$errors" | tail -n 1)

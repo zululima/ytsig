@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ytsig URL...: download each video as the best H.264 video with AAC audio in an mp4,
-# the format Signal plays, into ~/Downloads.
+# the format Signal plays, into ~/Downloads or the folder YTSIG_DIR names.
 set -uo pipefail
 
 (( $# )) || { echo "usage: ytsig URL..." >&2; exit 2; }
@@ -19,7 +19,7 @@ fetch() {  # fetch URL [YT-DLP OPTION...], with yt-dlp's stderr copied to $tmp/e
   # Instagram's address for one slide of a post, whose other videos stay out.
   [[ $url =~ img_index=([0-9]+) ]] && set -- "$@" --playlist-items "${BASH_REMATCH[1]}"
   { yt-dlp -S vcodec:h264,res,acodec:aac --merge-output-format mp4 \
-      -o ~/Downloads/'%(title)s [%(id)s].%(ext)s' \
+      -o "${YTSIG_DIR:-$HOME/Downloads}"/'%(title)s [%(id)s].%(ext)s' \
       --print-to-file after_move:'%(filepath)s' "$tmp/files" \
       --print-to-file after_move:'%(formats.:.{width,height,vcodec})j' "$tmp/formats" \
       "$@" "$url" 2>&1 1>&3 | tee "$tmp/err" >&2; } 3>&1

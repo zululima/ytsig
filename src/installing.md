@@ -29,7 +29,7 @@ the link in quotes, since zsh reads a `?` in it as a pattern.
 | `~/.local/bin/ytsig-copy` | `src/ytsig-copy`, mode 755 | The button's helper. Firefox starts it on each click. |
 | `ytsig_copy.json`, on Linux in `/usr/lib/mozilla/native-messaging-hosts/`, on macOS in `~/Library/Application Support/Mozilla/NativeMessagingHosts/` | written as below, on Linux as root | Tells Firefox where the helper is. |
 | Copy video, in Firefox | `src/copy-video-1-1.xpi`, opened in Firefox | The button, signed by Mozilla and made from `src/firefox`. |
-| `~/Downloads/` | written by ytsig | The videos. |
+| `~/Downloads/`, and `~/Movies/` for the button on macOS | written by ytsig | The videos. |
 
 `ytsig_copy.json` holds the helper's full path, since Firefox does not expand
 `~`:
@@ -48,6 +48,10 @@ On macOS the path starts with `/Users/`. On Linux the file can also go in
 `~/.mozilla/native-messaging-hosts/`, which needs no root. Do that only when
 `~/.mozilla` is already there: a Firefox that keeps its profiles in
 `~/.config/mozilla` looks for them in `~/.mozilla` once that folder exists.
+
+On macOS the button saves in `~/Movies`, since macOS lets a helper that Firefox
+starts read no other program's files in `~/Downloads` and leaves the clipboard
+empty when it copies one. `YTSIG_DIR` names another folder for the command.
 
 ## What it does with your data
 
@@ -78,6 +82,9 @@ On macOS Firefox runs headless and the test has a clipboard of its own:
 work=$(mktemp -d) && node src/test/button.mjs "$work" watch
 ```
 
+That clipboard keeps a file that macOS would drop from the real one, so after a
+change to the helper also click the button in your own Firefox and paste once.
+
 ## Updating
 
 Put the files in place again. Each click starts the helper anew, so Firefox can
@@ -87,7 +94,8 @@ stay open. A new version of the button is a new `.xpi` file to open in Firefox.
 
 Remove Copy video in Firefox's add-ons page, then delete `ytsig_copy.json` from
 the folder in the table above, on Linux as root, `~/.local/bin/ytsig-copy` and
-`~/.local/bin/ytsig`. The videos in `~/Downloads` are yours to keep or delete.
+`~/.local/bin/ytsig`. The videos in `~/Downloads` and `~/Movies` are yours to keep
+or delete.
 
 ## License
 

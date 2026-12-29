@@ -2,8 +2,9 @@
 // lands on the clipboard. On Linux run it on a hidden screen, so neither the window nor the clipboard
 // is the user's: bash hidden.sh <work folder> node button.mjs <work folder> <part>
 // On macOS run node button.mjs <work folder> <part> alone: Firefox is headless there, and the helper
-// gets a clipboard of the test's own. The parts are watch, shorts and instagram, which can run side by
-// side in work folders of their own. Pictures of each step and results.txt go to the work folder.
+// gets a clipboard of the test's own, which keeps files macOS would drop from the real one. The parts
+// are watch, shorts and instagram, which can run side by side in work folders of their own. Pictures of
+// each step and results.txt go to the work folder.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
